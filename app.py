@@ -349,15 +349,30 @@ import streamlit as st
 st.set_page_config(page_title="BankQuant | Financial Analytics", page_icon="📈", layout="wide", initial_sidebar_state="expanded")
 st.markdown("""
 <style>
-.block-container {max-width: 1480px; padding-top: 1.8rem; padding-bottom: 3rem;}
-[data-testid="stMetric"] {background: rgba(17,139,142,.075); border: 1px solid rgba(17,139,142,.24); border-radius: 14px; padding: 15px 16px; min-height: 112px;}
-[data-testid="stSidebar"] {border-right: 1px solid rgba(17,139,142,.2);}
-[data-testid="stPlotlyChart"] {border: 1px solid rgba(120,140,150,.22); border-radius: 14px; padding: 5px 8px;}
-h1,h2,h3 {letter-spacing: -.025em;}
-.bankquant-brand {font-weight:800; font-size:1.65rem; letter-spacing:-.04em; color:#15a6a0;}
-.bankquant-header {border-radius:16px; background:linear-gradient(115deg, rgba(10,129,137,.15),rgba(53,96,184,.08)); border:1px solid rgba(17,139,142,.24); padding:17px 20px; margin-bottom:18px;}
-.bankquant-header span {font-size:.78rem; font-weight:650; letter-spacing:.065em;}
-.bankquant-header p {margin:4px 0 0; font-size:.87rem; opacity:.85;}
+:root {--bq-blue:#2563EB; --bq-red:#E11D48; --bq-cyan:#0EA5E9; --bq-violet:#8B5CF6;}
+.block-container {max-width:1480px; padding-top:1.8rem; padding-bottom:3rem;}
+[data-testid="stSidebar"] {border-right:2px solid rgba(37,99,235,.25);}
+[data-testid="stSidebar"] [role="radiogroup"] label {border-radius:9px; padding:4px 6px; transition:background .15s ease;}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {background:rgba(37,99,235,.12);}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {background:linear-gradient(90deg,rgba(37,99,235,.19),rgba(225,29,72,.08)); border-left:3px solid #2563EB;}
+[data-testid="stMetric"] {background:linear-gradient(135deg,rgba(37,99,235,.12),rgba(225,29,72,.055)); border:1px solid rgba(37,99,235,.25); border-left:4px solid #2563EB; border-radius:14px; padding:15px 16px; min-height:112px; box-shadow:0 3px 10px rgba(30,64,175,.07);}
+[data-testid="stHorizontalBlock"] > div:nth-child(2) [data-testid="stMetric"] {border-left-color:#E11D48;}
+[data-testid="stHorizontalBlock"] > div:nth-child(3) [data-testid="stMetric"] {border-left-color:#0EA5E9;}
+[data-testid="stHorizontalBlock"] > div:nth-child(4) [data-testid="stMetric"] {border-left-color:#8B5CF6;}
+[data-testid="stPlotlyChart"] {border:1px solid rgba(37,99,235,.22); border-radius:15px; padding:5px 8px; box-shadow:0 2px 9px rgba(37,99,235,.045);}
+h1,h2,h3 {letter-spacing:-.025em;}
+h1 {font-weight:780!important;}
+.bankquant-brand {font-weight:850;font-size:1.82rem;letter-spacing:-.055em;line-height:1.2;color:#3075FA;}
+.bankquant-brand em {font-style:normal;color:#E11D48;}
+.bankquant-header {position:relative; overflow:hidden; border-radius:17px; background:linear-gradient(105deg,#123A96 0%,#2563EB 48%,#B8184B 100%); color:#fff; padding:19px 23px; margin-bottom:20px; box-shadow:0 7px 24px rgba(37,99,235,.18);}
+.bankquant-header span {font-size:.80rem;font-weight:750;letter-spacing:.085em;color:#fff;}
+.bankquant-header p {margin:6px 0 0;font-size:.91rem;color:#F5F8FF;font-weight:500;}
+.bq-bank-card {background:linear-gradient(145deg,color-mix(in srgb,var(--bank-color) 14%, transparent),color-mix(in srgb,var(--bank-color) 3%, transparent)); border:1px solid color-mix(in srgb,var(--bank-color) 36%, transparent); border-top:4px solid var(--bank-color); border-radius:13px; padding:16px 15px; min-height:135px; box-shadow:0 3px 14px color-mix(in srgb,var(--bank-color) 12%, transparent);}
+.bq-bank-label {font-size:.90rem;font-weight:700;display:flex;align-items:center;gap:7px;min-height:1.6rem;}
+.bq-bank-dot {width:10px;height:10px;border-radius:3px;background:var(--bank-color);flex-shrink:0;}
+.bq-bank-value {font-size:clamp(1.45rem,2.45vw,2.15rem);font-weight:800;letter-spacing:-.04em;margin:5px 0 3px;line-height:1.2;font-variant-numeric:tabular-nums;}
+.bq-bank-detail {font-size:.79rem;opacity:.81;}
+.bq-stock-symbol {font-size:.70rem;font-weight:700;opacity:.72;letter-spacing:.055em;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -386,10 +401,19 @@ def format_perf(df):
 
 
 # === Interactive chart components ===
-PALETTE=['#14A6A0','#4C85E3','#F2AD4C','#AA79D1','#EF777B','#56B9D2']
+PALETTE=['#2563EB','#E11D48','#0EA5E9','#8B5CF6','#F59E0B','#14B8A6']
 BANK_COLORS=dict(zip(BANKS,PALETTE))
+SERIES_COLORS={
+    **BANK_COLORS,
+    'Logistic regression':'#2563EB','Decision tree':'#E11D48','Random forest':'#8B5CF6',
+    'Buy & hold':'#2563EB','SMA crossover':'#E11D48','Momentum':'#0EA5E9',
+    'Maximum Sharpe':'#2563EB','Minimum variance':'#E11D48','Equal weight':'#0EA5E9',
+    'Rolling realized':'#2563EB','EWMA':'#0EA5E9','GARCH(1,1)':'#E11D48',
+    'Actual':'#2563EB','Fitted':'#E11D48','Residual':'#8B5CF6',
+    'Efficient frontier':'#2563EB',
+}
 def series_color(name,i=0):
-    return BANK_COLORS.get(name,PALETTE[i%len(PALETTE)])
+    return SERIES_COLORS.get(name,PALETTE[i%len(PALETTE)])
 
 def _vals(x):
     return [None if pd.isna(v) else float(v) for v in x]
@@ -436,7 +460,7 @@ def bar_fig(data,key,y_title='',height=350,group=True):
 
 def horizontal_fig(series,key,x_title='',height=350,colors=None):
     data=series.iloc[::-1]
-    color=list(colors[::-1]) if colors is not None else ['#14A6A0' if v>=0 else '#EF777B' for v in data]
+    color=list(colors[::-1]) if colors is not None else ['#2563EB' if v>=0 else '#E11D48' for v in data]
     show_chart([{'type':'bar','orientation':'h','x':_vals(data),'y':[str(x) for x in data.index],
                  'marker':{'color':color},'hovertemplate':'%{y}<br>%{x:.4f}<extra></extra>'}],
                layout(height,x_title=x_title,legend=False,margin={'l':150,'r':24,'t':15,'b':44}),key)
@@ -445,8 +469,8 @@ def heat_fig(data,key,height=330,correlation=False):
     z=[_vals(data.iloc[i]) for i in range(len(data))]
     text=[[('—' if v is None else (f'{v:.2f}' if correlation else f'{v:.0f}')) for v in row] for row in z]
     trace={'type':'heatmap','z':z,'x':[str(x) for x in data.columns],'y':[str(y) for y in data.index],
-           'text':text,'texttemplate':'%{text}','textfont':{'size':14},
-           'colorscale':[[0,'#335B9E'],[.5,'#F1F5F8'],[1,'#07968F']] if correlation else [[0,'#D9EDF2'],[1,'#087D83']],
+           'text':text,'texttemplate':'%{text}','textfont':{'size':14,'color':'#14284D'},
+           'colorscale':[[0,'#FB7894'],[.5,'#F3F6FC'],[1,'#6CA3F7']] if correlation else [[0,'#EAF1FF'],[1,'#6CA3F7']],
            'hovertemplate':'%{y} × %{x}<br>Value: %{z:.3f}<extra></extra>','showscale':True}
     if correlation:trace.update({'zmin':-1,'zmax':1})
     else:trace['zmin']=0
@@ -465,7 +489,7 @@ def frontier_fig(front,metrics,key):
     for i,(name,row) in enumerate(metrics.iterrows()):
         traces.append({'type':'scatter','mode':'markers','x':[float(row['Volatility']*100)],'y':[float(row['Annual return']*100)],
                        'name':name,'marker':{'size':13,'symbol':['circle','diamond','star'][i],
-                       'color':PALETTE[(i+1)%len(PALETTE)],'line':{'width':1,'color':'#FFFFFF'}},
+                       'color':series_color(name,i+1),'line':{'width':1,'color':'#FFFFFF'}},
                        'hovertemplate':'%{fullData.name}<br>Volatility %{x:.2f}%<br>Return %{y:.2f}%<extra></extra>'})
     show_chart(traces,layout(365,'Annualized volatility (%)','Annualized expected return (%)'),key)
 
@@ -480,7 +504,7 @@ def roc_fig(details,bank,key):
                             yaxis={'range':[0,1],'title':'True positive rate'}),key)
 
 with st.sidebar:
-    st.markdown('<div class="bankquant-brand">BankQuant</div>',unsafe_allow_html=True)
+    st.markdown('<div class="bankquant-brand">Bank<em>Quant</em></div>',unsafe_allow_html=True)
     st.caption('GROUP 09 · FINANCIAL ANALYTICS')
     page=st.radio('Workspace', ['Overview','Portfolio optimization','Algorithmic trading','ARDL & lambda','Volatility modelling','Machine learning'],label_visibility='visible',
         format_func=lambda x: {'Overview':'◉  Market overview','Portfolio optimization':'◈  Portfolio optimization','Algorithmic trading':'↗  Algorithmic trading','ARDL & lambda':'⟷  ARDL & lambda','Volatility modelling':'∿  Volatility modelling','Machine learning':'◎  Machine learning'}[x])
@@ -537,7 +561,11 @@ if page=='Overview':
     individual=pd.DataFrame({b:a.perf(r[b],rf) for b in a.BANKS}).T
     cards=st.columns(4)
     for b,c in zip(a.BANKS,cards):
-        c.metric(b,money_pct(individual.loc[b,'Cumulative return']),f'{individual.loc[b,"Volatility"]:.1%} annual volatility',delta_color='off')
+        gain=individual.loc[b,'Cumulative return']
+        vol=individual.loc[b,'Volatility']
+        # Fixed bank names/tickers and computed numeric values only.
+        card=f'<div class="bq-bank-card" style="--bank-color:{BANK_COLORS[b]}"><div class="bq-bank-label"><i class="bq-bank-dot"></i>{b}</div><div class="bq-stock-symbol">{TICKERS[b]}</div><div class="bq-bank-value">{gain:+.2%}</div><div class="bq-bank-detail">Cumulative return · {vol:.1%} annual volatility</div></div>'
+        c.markdown(card,unsafe_allow_html=True)
     if prices is not None:
         st.subheader('Adjusted closing prices (INR)')
         pbank=st.selectbox('Show price history',a.BANKS)
@@ -634,7 +662,7 @@ elif page=='Algorithmic trading':
     if show_signals:
         position=positions[(bank,'SMA crossover')]
         changes=position.diff().fillna(position.iloc[0])
-        for name,mask,color,symbol in [('Long entry',changes>0,'#14A6A0','triangle-up'),('Cash entry',changes<0,'#EF777B','triangle-down')]:
+        for name,mask,color,symbol in [('Long entry',changes>0,'#2563EB','triangle-up'),('Cash entry',changes<0,'#E11D48','triangle-down')]:
             dates=changes.index[mask]
             markers.append({'type':'scatter','mode':'markers','name':name,'x':list(dates),
                             'y':_vals(index.reindex(dates)),'marker':{'symbol':symbol,'size':9,'color':color},
@@ -689,8 +717,8 @@ elif page=='ARDL & lambda':
     show_coeff=co.loc[co.index!='Intercept'].sort_values('Coefficient',ascending=False)
     st.subheader('Conditional effect by return term')
     horizontal_fig(show_coeff.Coefficient,'ardl-coef',x_title='Coefficient',height=max(350,33*len(show_coeff)+65),
-                   colors=['#14A6A0' if p<.05 else '#8A9BA9' for p in show_coeff['p-value']])
-    st.caption('Teal = individual p-value below 0.05; gray = not significant at 5%.')
+                   colors=['#2563EB' if p<.05 else '#94A3B8' for p in show_coeff['p-value']])
+    st.caption('Blue = individual p-value below 0.05; gray = not significant at 5%.')
     sig=co[(co['p-value']<.05)&(co.index!='Intercept')]
     st.info(f'{len(sig)} return terms are individually significant at 5%. Joint peer F-test p = {stats["Peer p-value"]:.4f}: '+('reject the null that all peer terms are zero.' if stats['Peer p-value']<.05 else 'fail to reject the null that all peer terms are zero.'))
     if len(sig):
@@ -701,7 +729,7 @@ elif page=='ARDL & lambda':
     st.subheader('Residuals (%)')
     r1,r2=st.columns([1.65,1])
     with r1:line_fig(fit[['Residual']]*100,'ardl-residual',y_title='Residual (%)',height=335,range_slider=True)
-    with r2:show_chart([{'type':'histogram','x':_vals(fit['Residual']*100),'nbinsx':35,'marker':{'color':'#14A6A0'}}],
+    with r2:show_chart([{'type':'histogram','x':_vals(fit['Residual']*100),'nbinsx':35,'marker':{'color':'#2563EB'}}],
                        layout(335,'Residual (%)','Frequency',legend=False),'ardl-hist')
     st.subheader('Steady-state return multipliers')
     st.dataframe(mult.to_frame().round(5),use_container_width=True)
