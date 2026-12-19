@@ -346,13 +346,18 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="BankQuant | Group 09", page_icon="📊", layout="wide")
+st.set_page_config(page_title="BankQuant | Financial Analytics", page_icon="📈", layout="wide", initial_sidebar_state="expanded")
 st.markdown("""
 <style>
-.block-container {max-width: 1440px; padding-top: 2rem; padding-bottom: 3rem;}
-[data-testid="stMetric"] {background: rgba(21,130,124,.07); border: 1px solid rgba(21,130,124,.23); border-radius: 12px; padding: 14px;}
-[data-testid="stSidebar"] {border-right: 1px solid rgba(20,100,100,.18);}
+.block-container {max-width: 1480px; padding-top: 1.8rem; padding-bottom: 3rem;}
+[data-testid="stMetric"] {background: rgba(17,139,142,.075); border: 1px solid rgba(17,139,142,.24); border-radius: 14px; padding: 15px 16px; min-height: 112px;}
+[data-testid="stSidebar"] {border-right: 1px solid rgba(17,139,142,.2);}
+[data-testid="stPlotlyChart"] {border: 1px solid rgba(120,140,150,.22); border-radius: 14px; padding: 5px 8px;}
 h1,h2,h3 {letter-spacing: -.025em;}
+.bankquant-brand {font-weight:800; font-size:1.65rem; letter-spacing:-.04em; color:#15a6a0;}
+.bankquant-header {border-radius:16px; background:linear-gradient(115deg, rgba(10,129,137,.15),rgba(53,96,184,.08)); border:1px solid rgba(17,139,142,.24); padding:17px 20px; margin-bottom:18px;}
+.bankquant-header span {font-size:.78rem; font-weight:650; letter-spacing:.065em;}
+.bankquant-header p {margin:4px 0 0; font-size:.87rem; opacity:.85;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -379,10 +384,106 @@ def format_perf(df):
     if 'Sharpe' in result: result['Sharpe']=result['Sharpe'].map(fmt_num)
     return result
 
+
+# === Interactive chart components ===
+PALETTE=['#14A6A0','#4C85E3','#F2AD4C','#AA79D1','#EF777B','#56B9D2']
+BANK_COLORS=dict(zip(BANKS,PALETTE))
+def series_color(name,i=0):
+    return BANK_COLORS.get(name,PALETTE[i%len(PALETTE)])
+
+def _vals(x):
+    return [None if pd.isna(v) else float(v) for v in x]
+
+def layout(height=350,x_title='',y_title='',legend=True,**extra):
+    out={'height':height,'margin':{'l':46,'r':24,'t':24,'b':48},'autosize':True,
+         'colorway':PALETTE,'showlegend':legend,'legend':{'orientation':'h','y':1.02,'x':0},
+         'hoverlabel':{'namelength':-1},'xaxis':{'title':x_title,'automargin':True},
+         'yaxis':{'title':y_title,'automargin':True},'hovermode':'closest'}
+    out.update(extra);return out
+
+def show_chart(traces, settings, key):
+    st.plotly_chart({'data':traces,'layout':settings},use_container_width=True,
+                   theme='streamlit',key=key,config={'displaylogo':False,'scrollZoom':True,'responsive':True,
+                   'modeBarButtonsToRemove':['select2d','lasso2d']})
+
+def line_trace(x,y,name,i=0,**kwargs):
+    trace={'type':'scatter','mode':'lines','x':list(x),'y':_vals(y),'name':name,
+           'line':{'color':series_color(name,i),'width':2},'connectgaps':False,
+           'hovertemplate':'%{x}<br>%{y:,.3f}<extra>%{fullData.name}</extra>'}
+    trace.update(kwargs);return trace
+
+def line_fig(data,key,y_title='',height=370,range_slider=False,extra_traces=None,steps=False):
+    if isinstance(data,pd.Series):data=data.to_frame(name=data.name or 'Value')
+    traces=[line_trace(data.index,data[c],str(c),i,
+              **({'line':{'shape':'hv','color':series_color(str(c),i),'width':2.1}} if steps else {}))
+              for i,c in enumerate(data.columns)]
+    if extra_traces:traces+=extra_traces
+    xaxis={'automargin':True}
+    if range_slider:
+        xaxis.update({'rangeslider':{'visible':True,'thickness':.113},
+                      'rangeselector':{'y':1.18,'yanchor':'top','x':0,'buttons':[{'count':1,'step':'month','stepmode':'backward','label':'1M'},
+                          {'count':3,'step':'month','stepmode':'backward','label':'3M'},
+                          {'count':6,'step':'month','stepmode':'backward','label':'6M'},
+                          {'count':1,'step':'year','stepmode':'backward','label':'1Y'},{'step':'all','label':'All'}]}})
+    show_chart(traces,layout(height,y_title=y_title,hovermode='x unified',xaxis=xaxis,margin={'l':46,'r':24,'t':67 if range_slider else 40,'b':48}),key)
+
+def bar_fig(data,key,y_title='',height=350,group=True):
+    if isinstance(data,pd.Series):data=data.to_frame(name=data.name or 'Value')
+    traces=[{'type':'bar','x':[str(v) for v in data.index],'y':_vals(data[c]),'name':str(c),
+              'marker':{'color':series_color(str(c),i),'line':{'width':0}},
+              'hovertemplate':'%{x}<br>%{y:,.3f}<extra>%{fullData.name}</extra>'} for i,c in enumerate(data.columns)]
+    show_chart(traces,layout(height,y_title=y_title,barmode='group' if group else 'stack'),key)
+
+def horizontal_fig(series,key,x_title='',height=350,colors=None):
+    data=series.iloc[::-1]
+    color=list(colors[::-1]) if colors is not None else ['#14A6A0' if v>=0 else '#EF777B' for v in data]
+    show_chart([{'type':'bar','orientation':'h','x':_vals(data),'y':[str(x) for x in data.index],
+                 'marker':{'color':color},'hovertemplate':'%{y}<br>%{x:.4f}<extra></extra>'}],
+               layout(height,x_title=x_title,legend=False,margin={'l':150,'r':24,'t':15,'b':44}),key)
+
+def heat_fig(data,key,height=330,correlation=False):
+    z=[_vals(data.iloc[i]) for i in range(len(data))]
+    text=[[('—' if v is None else (f'{v:.2f}' if correlation else f'{v:.0f}')) for v in row] for row in z]
+    trace={'type':'heatmap','z':z,'x':[str(x) for x in data.columns],'y':[str(y) for y in data.index],
+           'text':text,'texttemplate':'%{text}','textfont':{'size':14},
+           'colorscale':[[0,'#335B9E'],[.5,'#F1F5F8'],[1,'#07968F']] if correlation else [[0,'#D9EDF2'],[1,'#087D83']],
+           'hovertemplate':'%{y} × %{x}<br>Value: %{z:.3f}<extra></extra>','showscale':True}
+    if correlation:trace.update({'zmin':-1,'zmax':1})
+    else:trace['zmin']=0
+    show_chart([trace],layout(height,legend=False,margin={'l':86,'r':28,'t':10,'b':75},
+                             yaxis={'autorange':'reversed','automargin':True}),key)
+
+def donut_fig(weights,key):
+    show_chart([{'type':'pie','hole':.66,'labels':list(weights.index),'values':_vals(weights*100),
+                 'marker':{'colors':[BANK_COLORS[x] for x in weights.index]},'sort':False,
+                 'textinfo':'label+percent','textposition':'auto',
+                 'hovertemplate':'%{label}<br>%{value:.2f}%<extra></extra>'}],
+               layout(340,legend=False,annotations=[{'text':'100%<br>Allocated','showarrow':False,'x':.5,'y':.5,'font':{'size':17}}]),key)
+
+def frontier_fig(front,metrics,key):
+    traces=[line_trace(front['Volatility']*100,front['Annual return']*100,'Efficient frontier',0)]
+    for i,(name,row) in enumerate(metrics.iterrows()):
+        traces.append({'type':'scatter','mode':'markers','x':[float(row['Volatility']*100)],'y':[float(row['Annual return']*100)],
+                       'name':name,'marker':{'size':13,'symbol':['circle','diamond','star'][i],
+                       'color':PALETTE[(i+1)%len(PALETTE)],'line':{'width':1,'color':'#FFFFFF'}},
+                       'hovertemplate':'%{fullData.name}<br>Volatility %{x:.2f}%<br>Return %{y:.2f}%<extra></extra>'})
+    show_chart(traces,layout(365,'Annualized volatility (%)','Annualized expected return (%)'),key)
+
+def roc_fig(details,bank,key):
+    traces=[]
+    for i,model in enumerate(['Logistic regression','Decision tree','Random forest']):
+        roc=details[(bank,model)]['roc']
+        if len(roc):traces.append(line_trace(roc.FPR,roc.TPR,model,i))
+    traces.append({'type':'scatter','mode':'lines','x':[0,1],'y':[0,1],'name':'Chance',
+                   'line':{'dash':'dash','color':'#9CA3AF'},'hoverinfo':'skip'})
+    show_chart(traces,layout(360,'False positive rate','True positive rate',xaxis={'range':[0,1],'title':'False positive rate'},
+                            yaxis={'range':[0,1],'title':'True positive rate'}),key)
+
 with st.sidebar:
-    st.title('BankQuant')
-    st.caption('FINANCIAL ANALYTICS · NMIMS')
-    page=st.radio('Analysis', ['Overview','Portfolio optimization','Algorithmic trading','ARDL & lambda','Volatility modelling','Machine learning'],label_visibility='collapsed')
+    st.markdown('<div class="bankquant-brand">BankQuant</div>',unsafe_allow_html=True)
+    st.caption('GROUP 09 · FINANCIAL ANALYTICS')
+    page=st.radio('Workspace', ['Overview','Portfolio optimization','Algorithmic trading','ARDL & lambda','Volatility modelling','Machine learning'],label_visibility='visible',
+        format_func=lambda x: {'Overview':'◉  Market overview','Portfolio optimization':'◈  Portfolio optimization','Algorithmic trading':'↗  Algorithmic trading','ARDL & lambda':'⟷  ARDL & lambda','Volatility modelling':'∿  Volatility modelling','Machine learning':'◎  Machine learning'}[x])
     st.divider()
     source=st.radio('Data source',['Yahoo Finance (daily adjusted close)','Upload historical returns'])
     uploaded=None
@@ -429,7 +530,7 @@ except Exception as e:
     st.info('If Yahoo Finance fails or is rate-limited, switch to Upload historical returns and select your supplied Four_Banks_Lambda.xlsx.')
     st.stop()
 
-st.caption(f'{label}  •  {r.index.min():%d %b %Y} – {r.index.max():%d %b %Y}  •  {len(r):,} common return observations')
+st.markdown(f'<div class="bankquant-header"><span>BANKQUANT / GROUP 09 &nbsp; • &nbsp; 4 NSE BANKS</span><p>{label} &nbsp; | &nbsp; {r.index.min():%d %b %Y} – {r.index.max():%d %b %Y} &nbsp; | &nbsp; {len(r):,} common observations</p></div>',unsafe_allow_html=True)
 if page=='Overview':
     st.title('Four-bank financial analytics')
     st.write('Historical risk, return, inter-bank dynamics and next-day direction for four Indian public-sector banking stocks.')
@@ -441,18 +542,25 @@ if page=='Overview':
         st.subheader('Adjusted closing prices (INR)')
         pbank=st.selectbox('Show price history',a.BANKS)
         st.metric(f'{pbank} · last available adjusted close',f'₹{prices[pbank].iloc[-1]:,.2f}',f'{prices.index[-1]:%d %b %Y}',delta_color='off')
-        st.line_chart(prices[pbank],y_label='Adjusted close (₹)')
+        line_fig(prices[pbank],'adjusted-close',y_title='Adjusted close (₹)',height=380,range_slider=True)
         st.caption('Adjusted daily close (including corporate-action adjustments), not a real-time quote.')
-    st.subheader('Growth of a ₹100 normalized return index')
-    st.line_chart(a.wealth(r)*100)
-    st.caption('Reconstructed from daily simple returns; normalized index, not actual rupee share prices.')
+    st.subheader('Performance explorer')
+    selected=st.multiselect('Compare banks',a.BANKS,default=a.BANKS,key='overview-banks')
+    view=st.segmented_control('Display',['Indexed performance','Daily returns','Drawdown'],default='Indexed performance',key='overview-display') or 'Indexed performance'
+    if selected:
+        growth=a.wealth(r[selected])
+        to_plot={'Indexed performance':growth*100,'Daily returns':r[selected]*100,'Drawdown':(growth/growth.cummax().clip(lower=1)-1)*100}[view]
+        line_fig(to_plot,'overview-comparison',y_title='Index (base 100)' if view=='Indexed performance' else 'Percent (%)',height=440,range_slider=True)
+    else:
+        st.info('Select at least one bank to display its historical series.')
+    st.caption('Index view starts from a normalized base of 100. Daily returns and drawdown are shown as percentages; none of these views are actual rupee share prices.')
     c1,c2=st.columns([1.6,1])
     with c1:
         st.subheader('Risk and return')
         st.dataframe(format_perf(individual),use_container_width=True)
     with c2:
         st.subheader('Return correlation')
-        st.dataframe(r.corr().style.background_gradient(cmap='Blues').format('{:.3f}'),use_container_width=True)
+        heat_fig(r.corr(),'bank-correlation',height=355,correlation=True)
     st.info(f'{individual["Cumulative return"].idxmax()} had the highest compounded return in this sample; {individual["Volatility"].idxmin()} had the lowest annualized volatility. The two measures describe different dimensions of historical performance.')
     st.subheader('Data and scope')
     st.write('Market mode downloads daily corporate-action-adjusted prices from Yahoo Finance for IOB.NS, BANKBARODA.NS, PNB.NS and INDIANB.NS. Historical upload mode uses the supplied observations only. Returns are aligned across banks; missing data are not forward-filled. Results depend on the chosen dates and source and can differ from your earlier reports.')
@@ -474,16 +582,21 @@ elif page=='Portfolio optimization':
     c1,c2=st.columns(2)
     with c1:
         st.subheader('Portfolio allocation')
-        st.bar_chart(weights.T*100,stack=False,y_label='Weight (%)')
-        st.dataframe(weights.style.format('{:.2%}'),use_container_width=True)
+        portfolio=st.segmented_control('Allocation view',list(weights.index),default='Maximum Sharpe',key='portfolio-choice') or 'Maximum Sharpe'
+        donut_fig(weights.loc[portfolio],'weight-donut')
+        st.caption('Portfolio weights (%)')
+        st.dataframe((weights*100).round(2),use_container_width=True)
     with c2:
         st.subheader('Efficient frontier')
         front=frontier.assign(**{'Volatility (%)':frontier.Volatility*100,'Return (%)':frontier['Annual return']*100})
-        st.line_chart(front,x='Volatility (%)',y='Return (%)')
+        frontier_fig(frontier,metrics,'portfolio-frontier')
         st.caption('Higher expected return generally comes with higher estimated risk. Frontier uses in-sample means and covariance.')
     st.subheader('Portfolio performance comparison')
     st.dataframe(format_perf(metrics),use_container_width=True)
-    st.line_chart(a.wealth(ret)*100,y_label='Normalized value')
+    st.subheader('Compare optimized portfolio weights')
+    bar_fig(weights.T*100,'weight-comparison','Allocation (%)')
+    st.subheader('Historical portfolio growth (normalized base 100)')
+    line_fig(a.wealth(ret)*100,'portfolio-growth',y_title='Normalized value',range_slider=True,height=410)
     maxw=weights.loc['Maximum Sharpe']; minw=weights.loc['Minimum variance']
     st.success(f'Maximum Sharpe: largest estimated allocation is {maxw.idxmax()} ({maxw.max():.1%}). Minimum variance: largest allocation is {minw.idxmax()} ({minw.max():.1%}). This illustrates the difference between historical risk-adjusted return and risk minimization.')
     st.warning('Optimization and portfolio performance use the same historical sample (in-sample), assume daily rebalancing, and exclude taxes and trading costs. Concentration and sector risk remain; estimated weights are not future investment advice.')
@@ -516,17 +629,33 @@ elif page=='Algorithmic trading':
     st.subheader('Moving-average analysis')
     index=a.wealth(r[bank])*100
     ma=pd.DataFrame({'Normalized price':index, f'SMA {short}':index.rolling(short).mean(), f'SMA {long}':index.rolling(long).mean()})
-    st.line_chart(ma,y_label='Normalized price')
-    st.caption('A long position is signalled when the fast SMA exceeds the slow SMA; it applies to the next trading interval.')
+    show_signals=st.toggle('Show SMA entry / exit signals on the holdout',value=True,key='show-trades')
+    markers=[]
+    if show_signals:
+        position=positions[(bank,'SMA crossover')]
+        changes=position.diff().fillna(position.iloc[0])
+        for name,mask,color,symbol in [('Long entry',changes>0,'#14A6A0','triangle-up'),('Cash entry',changes<0,'#EF777B','triangle-down')]:
+            dates=changes.index[mask]
+            markers.append({'type':'scatter','mode':'markers','name':name,'x':list(dates),
+                            'y':_vals(index.reindex(dates)),'marker':{'symbol':symbol,'size':9,'color':color},
+                            'hovertemplate':'%{x}<br>%{y:.2f}<extra>%{fullData.name}</extra>'})
+    line_fig(ma,'moving-average',y_title='Normalized price',height=405,range_slider=True,extra_traces=markers)
+    st.caption('A long position is signalled when the fast SMA exceeds the slow SMA; markers indicate the return interval to which the prior-day signal applies.')
     st.subheader('Historical holdout strategy equity')
     st.caption(f'Holdout: {curves.index.min():%d %b %Y} to {curves.index.max():%d %b %Y}')
-    st.line_chart(curves,y_label='Starting value 100, net of modeled costs')
+    strategy_subset=st.multiselect('Display strategies',list(curves.columns),default=list(curves.columns),key='strategy-compare')
+    strategy_view=st.segmented_control('Backtest view',['Growth','Drawdown'],default='Growth',key='strategy-view') or 'Growth'
+    if strategy_subset:
+        chosen=curves[strategy_subset]
+        if strategy_view=='Drawdown':chosen=(chosen/chosen.cummax().clip(lower=100)-1)*100
+        line_fig(chosen,'strategy-equity',y_title='Starting value 100' if strategy_view=='Growth' else 'Drawdown (%)',height=425,range_slider=True)
+    else:st.info('Select at least one strategy.')
     st.dataframe(format_perf(sub),use_container_width=True)
     st.subheader('All four banks: strategy evaluation')
     st.dataframe(format_perf(table),use_container_width=True,hide_index=True)
     st.success(f'For {bank}, {best} had the highest historical holdout Sharpe at the selected settings; its cumulative return was {sub.loc[best,"Cumulative return"]:.2%}, versus {sub.loc["Buy & hold","Cumulative return"]:.2%} for buy-and-hold. A different window or cost may reverse this ranking.')
     st.subheader('Signal history')
-    st.line_chart(pd.DataFrame({s:positions[(bank,s)] for s in sub.index if s!='Buy & hold'}),y_label='Position: 1 = long, 0 = cash')
+    line_fig(pd.DataFrame({s:positions[(bank,s)] for s in sub.index if s!='Buy & hold'}),'position-history',y_title='Position: 1 = long, 0 = cash',height=300,steps=True,range_slider=True)
     with st.expander('Strategy logic and risks'):
         st.markdown('**SMA crossover:** hold when the fast moving average of the normalized index exceeds the slow average. **Momentum:** hold when the trailing index return is positive. Otherwise hold cash. Signals computed through day t−1 apply to day t. One-way cost × absolute position change is subtracted, including initial entry. Cash earns zero; closing positions at the end is not simulated. Close-to-close data imply idealized execution at the prior close, without intraday slippage beyond the cost input.')
         st.write('Fixed rule parameters are not optimized on the holdout. Changing settings repeatedly after viewing the test can lead to overfitting; do not treat the best displayed backtest as a validated live strategy.')
@@ -556,23 +685,31 @@ elif page=='ARDL & lambda':
     st.caption('Peer lag order: '+', '.join(peers))
     cc=st.columns(4)
     for col,k in zip(cc,['R²','Adjusted R²','AIC','Peer p-value']): col.metric(k,fmt_num(stats[k]))
-    st.dataframe(co.style.format('{:.6f}'),use_container_width=True)
+    st.dataframe(co.round(6),use_container_width=True)
+    show_coeff=co.loc[co.index!='Intercept'].sort_values('Coefficient',ascending=False)
+    st.subheader('Conditional effect by return term')
+    horizontal_fig(show_coeff.Coefficient,'ardl-coef',x_title='Coefficient',height=max(350,33*len(show_coeff)+65),
+                   colors=['#14A6A0' if p<.05 else '#8A9BA9' for p in show_coeff['p-value']])
+    st.caption('Teal = individual p-value below 0.05; gray = not significant at 5%.')
     sig=co[(co['p-value']<.05)&(co.index!='Intercept')]
     st.info(f'{len(sig)} return terms are individually significant at 5%. Joint peer F-test p = {stats["Peer p-value"]:.4f}: '+('reject the null that all peer terms are zero.' if stats['Peer p-value']<.05 else 'fail to reject the null that all peer terms are zero.'))
     if len(sig):
         term=sig.Coefficient.abs().idxmax()
         st.write(f'The largest absolute significant coefficient is **{term}** ({co.loc[term,"Coefficient"]:+.4f}); this is a conditional association holding the other terms fixed.')
     st.subheader('Actual and fitted returns (%)')
-    st.line_chart(fit[['Actual','Fitted']]*100)
+    line_fig(fit[['Actual','Fitted']]*100,'ardl-fit',y_title='Daily return (%)',height=385,range_slider=True)
     st.subheader('Residuals (%)')
-    st.line_chart(fit[['Residual']]*100)
+    r1,r2=st.columns([1.65,1])
+    with r1:line_fig(fit[['Residual']]*100,'ardl-residual',y_title='Residual (%)',height=335,range_slider=True)
+    with r2:show_chart([{'type':'histogram','x':_vals(fit['Residual']*100),'nbinsx':35,'marker':{'color':'#14A6A0'}}],
+                       layout(335,'Residual (%)','Frequency',legend=False),'ardl-hist')
     st.subheader('Steady-state return multipliers')
-    st.dataframe(mult.to_frame().style.format('{:.5f}'),use_container_width=True)
+    st.dataframe(mult.to_frame().round(5),use_container_width=True)
     st.caption('Sum of each peer’s terms divided by 1 − sum of own lag coefficients, only when the autoregressive dynamics are stable. This is a return-scale multiplier, not proof of long-run price cointegration.')
     st.warning('Contemporaneous peer terms use the same day and are explanatory, not a tradable forecast. Classical OLS p-values may be unreliable under volatility clustering; significance is not causality. No ARDL bounds test on price levels is claimed because the supplied data are returns.')
     st.subheader('Pairwise two-lag lambda analysis')
     lam=pd.DataFrame([a.lambda_fit(r,bank,peer) for peer in peers])
-    st.dataframe(lam.style.format(precision=5),use_container_width=True,hide_index=True)
+    st.dataframe(lam.round(5),use_container_width=True,hide_index=True)
     nonsig=int((lam['p-value']>=.05).sum())
     st.write(f'{nonsig} of the 3 peer-lag F-tests fail to reject at 5%. λ = γ₂ / γ₁. A positive geometric mean lag is displayed only when 0 < λ < 1; otherwise the geometric decay interpretation is inappropriate.')
     with st.expander('Methodology'):
@@ -597,10 +734,12 @@ elif page=='Volatility modelling':
     c2.metric('GARCH next-day annualized estimate',money_pct(summary['GARCH next-day annualized volatility']))
     c3.metric('EWMA next-day annualized estimate',money_pct(summary['EWMA next-day annualized volatility']))
     st.subheader('Volatility dynamics')
-    st.line_chart(curve*100,y_label='Annualized volatility (%)')
+    vol_sel=st.multiselect('Compare volatility estimates',list(curve.columns),default=list(curve.columns),key='vol-models')
+    if vol_sel:line_fig(curve[vol_sel]*100,'volatility-series',y_title='Annualized volatility (%)',height=435,range_slider=True)
+    else:st.info('Choose at least one volatility series.')
     st.subheader('GARCH estimates')
     st.dataframe(pd.DataFrame({'Value':[summary[k] for k in ['Omega (%²)','Alpha','Beta','Persistence','Gaussian log likelihood']]},
-                             index=['Omega, percent-return variance','Alpha (shock response)','Beta (persistence)','Alpha + Beta','Log likelihood']).style.format('{:.6f}'),use_container_width=True)
+                             index=['Omega, percent-return variance','Alpha (shock response)','Beta (persistence)','Alpha + Beta','Log likelihood']).round(6),use_container_width=True)
     st.info(f'Estimated persistence α + β is {summary["Persistence"]:.4f}. Values near one imply that fitted volatility shocks decay slowly; α captures responses to new shocks and β captures the carryover of earlier conditional variance.')
     st.caption('Unconditional annualized volatility estimate: '+money_pct(summary['GARCH unconditional annualized volatility']))
     with st.expander('Model methodology and limitations'):
@@ -619,8 +758,14 @@ else:
     st.caption(f'Train: {train.min():%d %b %Y} – {train.max():%d %b %Y} ({len(train)} days) | Test: {test.min():%d %b %Y} – {test.max():%d %b %Y} ({len(test)} days)')
     st.subheader('All banks · held-out performance')
     percentcols=['Accuracy','Balanced accuracy','Precision','Recall','F1','Majority baseline']
-    st.dataframe(table.style.format({**{k:'{:.2%}' for k in percentcols},'ROC-AUC':'{:.3f}'}),hide_index=True,use_container_width=True)
-    st.bar_chart(table.pivot(index='Bank',columns='Model',values='ROC-AUC'),stack=False,y_label='ROC-AUC')
+    display_table=table.copy()
+    display_table[percentcols]=(display_table[percentcols]*100).round(2)
+    display_table['ROC-AUC']=display_table['ROC-AUC'].round(3)
+    display_table=display_table.rename(columns={k:k+' (%)' for k in percentcols})
+    st.dataframe(display_table,hide_index=True,use_container_width=True)
+    metric=st.segmented_control('Compare metric',['ROC-AUC','Accuracy','Balanced accuracy','Precision','Recall','F1'],default='ROC-AUC',key='model-metric') or 'ROC-AUC'
+    comparison=table.pivot(index='Bank',columns='Model',values=metric).reindex(a.BANKS)
+    bar_fig(comparison*100 if metric!='ROC-AUC' else comparison,'ml-comparison',y_title=metric+(' (%)' if metric!='ROC-AUC' else ''),height=365)
     st.subheader('Inspect a bank and classifier')
     c1,c2=st.columns(2)
     bank=c1.selectbox('Bank',a.BANKS)
@@ -632,14 +777,22 @@ else:
         c.metric(k,fmt_num(row[k]) if k=='ROC-AUC' else money_pct(row[k]))
     c1,c2=st.columns(2)
     with c1:
-        st.markdown('**Confusion matrix (test)**')
-        st.dataframe(d['confusion'].style.background_gradient(cmap='Blues'),use_container_width=True)
-        st.markdown('**ROC curve (test)**')
-        if len(d['roc']): st.line_chart(d['roc'],x='FPR',y='TPR')
+        st.markdown('**ROC curves on the held-out test set**')
+        roc_fig(details,bank,'ml-roc')
+        st.caption('The diagonal corresponds to chance-level probability ranking.')
+        st.markdown('**Confusion matrix · selected classifier**')
+        threshold=st.slider('Exploratory classification threshold',0.05,0.95,0.50,0.05,key='ml-threshold')
+        pred=d['prediction']
+        threshold_pred=(pred['P(up)']>=threshold).astype(int) if not np.isclose(threshold,.5) else pred['Predicted up']
+        cm=pd.DataFrame(confusion_matrix(pred['Actual up'],threshold_pred,labels=[0,1]),index=['Actual Down/flat','Actual Up'],columns=['Pred Down/flat','Pred Up'])
+        heat_fig(cm,'ml-confusion',height=280)
+        st.caption(f'At the selected threshold: accuracy {accuracy_score(pred["Actual up"],threshold_pred):.2%}; precision {precision_score(pred["Actual up"],threshold_pred,zero_division=0):.2%}; recall {recall_score(pred["Actual up"],threshold_pred,zero_division=0):.2%}. This is an exploratory test-set view only; do not tune on the test set.')
     with c2:
         st.markdown('**Top held-out permutation importances**')
-        st.bar_chart(d['importance'].head(8),horizontal=True,x_label='Balanced-accuracy decrease')
+        horizontal_fig(d['importance'].head(8),'ml-importance',x_title='Balanced-accuracy decrease',height=375)
         st.caption('Positive importance = model worsened when that input was shuffled; importance may be unstable with correlated features.')
+        st.markdown('**Predicted probability over time**')
+        line_fig(d['prediction'][['P(up)']]*100,'ml-probability',y_title='Probability of Up (%)',height=330,range_slider=True)
     sub=table[table.Bank==bank]
     best=sub.loc[sub['ROC-AUC'].idxmax(),'Model'] if sub['ROC-AUC'].notna().any() else sub.loc[sub.Accuracy.idxmax(),'Model']
     delta=row.Accuracy-row['Majority baseline']
@@ -652,4 +805,4 @@ else:
     csv_download(d['prediction'],'Download selected test predictions','ml_test_predictions.csv')
 
 st.divider()
-st.caption('NMIMS Bengaluru · Financial Analytics · Group 09 | Historical educational analysis')
+st.caption('NMIMS Bengaluru · Financial Analytics · Group 09 | Historical educational analysis · Hover, zoom, pan and toggle series on the interactive charts.')
